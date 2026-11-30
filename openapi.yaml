@@ -1,0 +1,300 @@
+openapi: 3.0.3
+info:
+  title: URL Shortener API
+  version: 1.0.0
+  description: >
+    Сервіс скорочення посилань. Створення, перегляд, зміна й видалення
+    коротких посилань, а також перехід за ними з підрахунком переходів.
+  license:
+    name: MIT
+servers:
+  - url: http://localhost:8080
+    description: Локальний сервер
+security: []
+tags:
+  - name: links
+    description: Керування короткими посиланнями
+  - name: redirect
+    description: Перехід за коротким посиланням
+  - name: system
+    description: Службові операції
+
+paths:
+  /api/links:
+    post:
+      tags: [links]
+      operationId: createLink
+      summary: Створити коротке посилання
+      description: >
+        Код генерує сервіс (7 символів), або користувач пропонує власний alias.
+        Одну й ту саму адресу можна скоротити кілька разів: кожного разу
+        створюється нове посилання з окремим лічильником.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkCreate'
+      responses:
+        '201':
+          description: Посилання створено
+          headers:
+            Location:
+              description: Адреса створеного ресурсу
+              schema:
+                type: string
+                example: /api/links/aB3xK9z
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    get:
+      tags: [links]
+      operationId: listLinks
+      summary: Отримати перелік посилань
+      description: Нові посилання йдуть першими.
+      parameters:
+        - name: limit
+          in: query
+          description: Скільки записів повернути
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          description: Скільки записів пропустити
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Перелік посилань
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/links/{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+    get:
+      tags: [links]
+      operationId: getLink
+      summary: Отримати інформацію про посилання
+      responses:
+        '200':
+          description: Інформація про посилання
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [links]
+      operationId: updateLink
+      summary: Змінити оригінальну адресу
+      description: Код, дата створення і лічильник не змінюються.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkUpdate'
+      responses:
+        '200':
+          description: Адресу змінено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [links]
+      operationId: deleteLink
+      summary: Видалити коротке посилання
+      responses:
+        '204':
+          description: Посилання видалено
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /{code}:
+    get:
+      tags: [redirect]
+      operationId: followLink
+      summary: Перейти за коротким посиланням
+      description: >
+        Перенаправляє на оригінальну адресу кодом 302 і збільшує лічильник
+        переходів на 1. Код 302 (а не 301) обрано, щоб браузер не кешував
+        перенаправлення і кожен перехід доходив до сервера.
+      parameters:
+        - $ref: '#/components/parameters/Code'
+      responses:
+        '302':
+          description: Перенаправлення на оригінальну адресу
+          headers:
+            Location:
+              description: Оригінальна адреса
+              schema:
+                type: string
+                format: uri
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /health:
+    get:
+      tags: [system]
+      operationId: healthCheck
+      summary: Перевірка стану сервера і бази даних
+      responses:
+        '200':
+          description: Сервер і база працюють
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: База даних недоступна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+components:
+  parameters:
+    Code:
+      name: code
+      in: path
+      required: true
+      description: Короткий код посилання
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{3,32}$'
+        example: aB3xK9z
+
+  schemas:
+    LinkCreate:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Довга адреса (лише http або https)
+          example: https://uk.wikipedia.org/wiki/Express.js
+        alias:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{3,32}$'
+          description: >
+            Власний код (необов'язково). Не може бути api, docs чи health.
+          example: express-wiki
+    LinkUpdate:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          example: https://expressjs.com/
+    Link:
+      type: object
+      required: [code, shortUrl, originalUrl, createdAt, visits]
+      properties:
+        code:
+          type: string
+          readOnly: true
+          example: aB3xK9z
+        shortUrl:
+          type: string
+          format: uri
+          readOnly: true
+          example: http://localhost:8080/aB3xK9z
+        originalUrl:
+          type: string
+          format: uri
+          example: https://uk.wikipedia.org/wiki/Express.js
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+          example: '2026-11-30T10:15:00Z'
+        visits:
+          type: integer
+          minimum: 0
+          readOnly: true
+          example: 12
+    Health:
+      type: object
+      required: [status, database]
+      properties:
+        status:
+          type: string
+          enum: [ok, error]
+        database:
+          type: string
+          enum: [up, down]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Машинний код помилки
+              example: ALIAS_TAKEN
+            message:
+              type: string
+              description: Опис помилки для людини
+              example: Alias уже зайнятий
+
+  responses:
+    BadRequest:
+      description: Некоректний запит (адреса, alias або параметри)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: INVALID_URL
+              message: Дозволені лише адреси http і https
+    NotFound:
+      description: Посилання з таким кодом не існує
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: NOT_FOUND
+              message: Посилання не знайдено
+    Conflict:
+      description: Alias уже зайнятий
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: ALIAS_TAKEN
+              message: Alias уже зайнятий
