@@ -2,7 +2,7 @@
   "name": "lab6",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "src/server.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node src/server.js"
@@ -17,5 +17,8 @@
     "pg-promise": "^12.9.0",
     "swagger-ui-express": "^5.0.1",
     "yaml": "^2.9.1"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
